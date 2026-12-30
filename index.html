@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#176b45"><title>पाटीदार समाज विवाह सम्मेलन नलखेड़ा</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f3;color:#1b2a20;font-family:system-ui,"Noto Sans Devanagari",sans-serif}
+header{background:#176b45;color:white;padding:20px 16px;border-radius:0 0 20px 20px}h1{font-size:21px;margin:6px 0}main{max-width:760px;margin:auto;padding:14px}
+.panel,.card{background:white;border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 1px 5px #0001}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.card b{display:block;font-size:20px;margin-top:5px}
+label{display:block;font-size:14px;margin:10px 0 5px}input,button{font:inherit;width:100%;padding:11px;border-radius:9px;border:1px solid #cbd6ce;background:white}
+button{background:#176b45;color:white;border:0;font-weight:650;margin-top:10px}.secondary{background:#e8f1eb;color:#176b45}
+.small{font-size:12px;color:#66736b}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #edf0ed}
+#recaptcha-container{margin-top:10px}.hidden{display:none}.danger{background:#9b3030;width:auto;padding:7px 10px;margin:0}
+</style>
+</head>
+<body>
+<header><div>🚩 जय सरदार 🚩</div><h1>पाटीदार समाज विवाह सम्मेलन नलखेड़ा</h1><div class="small" style="color:#e8f4eb">समिति का सुरक्षित ऑनलाइन हिसाब</div></header>
+<main>
+<section class="panel" id="login">
+<h3>समिति सदस्य लॉगिन</h3>
+<label>मोबाइल नंबर</label><input id="phone" inputmode="tel" placeholder="10 अंकों का मोबाइल नंबर" value="">
+<div id="recaptcha-container"></div>
+<button id="sendOtp">OTP भेजें</button>
+<div id="otpArea" class="hidden"><label>SMS से मिला OTP</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="6 अंकों का OTP"><button id="verifyOtp">लॉगिन करें</button></div>
+<p class="small">OTP Firebase द्वारा भेजा जाएगा। अपना OTP किसी से साझा न करें।</p>
+</section>
+<section class="panel hidden" id="app">
+<div class="row"><div><b id="who"></b><div class="small" id="role"></div></div><button class="secondary" id="logout" style="width:auto">लॉगआउट</button></div>
+<div class="grid"><div class="card">कुल एंट्री<b id="count">0</b></div><div class="card">कुल नकद<b id="total">₹0</b></div></div>
+<div id="entryPanel">
+<h3>नई दान एंट्री</h3>
+<label>दानदाता का नाम</label><input id="donor" placeholder="पूरा नाम">
+<label>प्रकार</label><input id="kind" placeholder="नकद राशि / अनाज / सामग्री">
+<label>राशि या सामग्री का विवरण</label><input id="detail" placeholder="जैसे 2100 या 50 किलो चावल">
+<button id="add">एंट्री सेव करें</button>
+</div>
+<div id="memberPanel" class="hidden">
+<h3>सदस्य को अनुमति दें (एडमिन)</h3>
+<p class="small">सदस्य को पहले OTP से लॉगिन करना होगा। फिर उसका Firebase UID यहाँ डालकर अनुमति दें।</p>
+<label>सदस्य का Firebase UID</label><input id="memberUid" placeholder="लॉगिन के बाद सदस्य का UID">
+<button id="allowMember">सदस्य को अनुमति दें</button>
+</div>
+<h3>दानदाता सूची</h3><div id="items"><p class="small">लोड हो रहा है…</p></div>
+</section>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth, RecaptchaVerifier, signInWithPhoneNumber, onAuthStateChanged, signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, doc, setDoc, deleteDoc} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+ apiKey:"AIzaSyCqXL89vZ2FuppCq6cYUqAFDrOU2xyjlbs",
+ authDomain:"rahul-112a0.firebaseapp.com",
+ projectId:"rahul-112a0",
+ storageBucket:"rahul-112a0.firebasestorage.app",
+ messagingSenderId:"1019427503654",
+ appId:"1:1019427503654:web:c9abe89f95d343b9ebb0e7",
+ measurementId:"G-E0SFE0R0R7"
+};
+const ADMIN_PHONE="+918989623385";
+const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
+const $=id=>document.getElementById(id);
+let confirmation=null, unsubscribe=null, currentUser=null, isAdmin=false;
+let verifier=null;
+function message(s){alert(s)}
+function money(n){return "₹"+Number(n||0).toLocaleString("en-IN")}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function setupRecaptcha(){
+ if(verifier) return;
+ verifier=new RecaptchaVerifier(auth,"recaptcha-container",{size:"normal"});
+}
+$("sendOtp").onclick=async()=>{
+ try{
+  const raw=$("phone").value.replace(/\D/g,"");
+  if(!/^[6-9]\d{9}$/.test(raw)){message("10 अंकों का सही भारतीय मोबाइल नंबर लिखें।");return}
+  setupRecaptcha();
+  confirmation=await signInWithPhoneNumber(auth,"+91"+raw,verifier);
+  $("otpArea").classList.remove("hidden");message("OTP भेज दिया गया है।");
+ }catch(e){message("OTP नहीं भेजा जा सका: "+e.message);if(verifier){verifier.clear();verifier=null}}
+};
+$("verifyOtp").onclick=async()=>{
+ try{if(!confirmation){message("पहले OTP भेजें।");return}await confirmation.confirm($("otp").value.trim())}
+ catch(e){message("OTP गलत या समाप्त हो गया है: "+e.message)}
+};
+$("logout").onclick=()=>signOut(auth);
+$("add").onclick=async()=>{
+ const donor=$("donor").value.trim(),kind=$("kind").value.trim(),detail=$("detail").value.trim();
+ if(!donor||!kind||!detail){message("सभी विवरण भरें।");return}
+ try{await addDoc(collection(db,"donations"),{donor,kind,detail,createdAt:serverTimestamp(),createdBy:currentUser.uid});$("donor").value="";$("kind").value="";$("detail").value="";message("एंट्री सेव हो गई।")}
+ catch(e){message("सेव नहीं हुआ: "+e.message)}
+};
+$("allowMember").onclick=async()=>{
+ const uid=$("memberUid").value.trim();if(!uid){message("सदस्य UID डालें।");return}
+ try{await setDoc(doc(db,"members",uid),{role:"member",enabled:true,phone:""});$("memberUid").value="";message("सदस्य को अनुमति दे दी गई।")}
+ catch(e){message("अनुमति नहीं मिली: "+e.message)}
+};
+function watchDonations(){
+ if(unsubscribe)unsubscribe();
+ unsubscribe=onSnapshot(query(collection(db,"donations"),orderBy("createdAt","desc")),snap=>{
+  let total=0;const docs=snap.docs;
+  $("count").textContent=docs.length;
+  $("items").innerHTML=docs.length?docs.map(d=>{
+   const x=d.data();if(x.kind==="नकद राशि")total+=Number(String(x.detail).replace(/[^\d.]/g,""))||0;
+   return `<div class="row"><div><b>${esc(x.donor)}</b><div class="small">${esc(x.kind)} • ${esc(x.detail)}</div></div>${isAdmin?`<button class="danger" data-del="${d.id}">हटाएँ</button>`:""}</div>`
+  }).join(""):'<p class="small">अभी कोई एंट्री नहीं है।</p>';
+  $("total").textContent=money(total);
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(confirm("यह एंट्री हटाएँ?"))try{await deleteDoc(doc(db,"donations",b.dataset.del))}catch(e){message(e.message)}});
+ },e=>message("डेटा पढ़ने में समस्या: "+e.message));
+}
+onAuthStateChanged(auth,async user=>{
+ currentUser=user;
+ if(!user){$("login").classList.remove("hidden");$("app").classList.add("hidden");if(unsubscribe)unsubscribe();return}
+ isAdmin=user.phoneNumber===ADMIN_PHONE;
+ $("login").classList.add("hidden");$("app").classList.remove("hidden");
+ $("who").textContent=user.phoneNumber||"समिति सदस्य";
+ $("role").textContent=isAdmin?"मुख्य एडमिन • मुकेश जी पाटीदार":"समिति सदस्य";
+ $("memberPanel").classList.toggle("hidden",!isAdmin);
+ $("entryPanel").classList.remove("hidden");
+ watchDonations();
+});
+</script>
+</body></html>
